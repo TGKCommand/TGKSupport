@@ -514,7 +514,7 @@ html:has(#tk-panel.open) #tgk-devtrk-banner{display:none!important}
    ============================================================ */
 const SUPABASE_URL = "https://piamamighqiielfztgic.supabase.co";
 
-const TGK_SUPPORT_VERSION = 'v2.28';
+const TGK_SUPPORT_VERSION = 'v2.29';
 // [v2.23] an order number with exactly one #, whether or not it was saved with one
 function ordNo(v){ return '#' + escapeHtml(String(v==null?'':v).replace(/^#+/,'')); }
 const TGK_SUPPORT_BUILD_DATE = '2026-12-30';
@@ -1003,6 +1003,7 @@ async function loadAll(){
 // the relevant list view (see renderTicketsList/renderEmailsList). Safe to call more
 // than once -- HISTORY_LOADED guards it into a no-op once a table is fully loaded.
 async function loadFullHistory(kind){
+  S._hold = null;
   if(HISTORY_LOADED[kind]) return;
   toast('Loading full history\u2026 this may take a moment for a large table.');
   try{
@@ -1048,8 +1049,7 @@ function subscribeRealtime(){
       if(!alreadyHave){
         S.messages[m.ticket_id].push(m);
         if(S.activeTicket && S.activeTicket.id === m.ticket_id){
-          document.getElementById('threadBox').innerHTML = renderThread(S.messages[m.ticket_id], showingNotes);
-          scrollThreadToBottom();
+          paintNewMessage(function(tb){ tb.innerHTML = renderThread(S.messages[m.ticket_id], showingNotes); });
         } else if(m.sender_type === 'customer' && !m.is_internal_note){
           const t = S.tickets.find(x=>x.id===m.ticket_id);
           const nowStr = new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'});
@@ -1096,7 +1096,7 @@ function subscribeRealtime(){
         S.emailMessages[m.email_id].push(m);
         if(S.activeEmail && S.activeEmail.id===m.email_id){
           const tb=document.getElementById('threadBox');
-          if(tb){ tb.innerHTML = renderEmailThread(S.emailMessages[m.email_id]); scrollThreadToBottom(); }
+          if(tb) paintNewMessage(function(box){ box.innerHTML = renderEmailThread(S.emailMessages[m.email_id]); });
         }
       }
     })
@@ -1155,6 +1155,17 @@ function listHiddenByPanel(){
   const pn = document.getElementById('tk-panel');
   return window.innerWidth <= 900 || !!(pn && pn.offsetWidth >= window.innerWidth * 0.9);
 }
+// [v2.29] Redraw the page that is showing without losing how far down it you were (on phones the filter bar folds a moment later, which pulled the list up).
+function redrawPage(){
+  const c = document.getElementById('content'), page = S.page, y = c ? c.scrollTop : 0;
+  renderPage();
+  if(!c || !y) return;
+  let moved = false; const stop = function(){ moved = true; }, evs = ['wheel','touchstart','pointerdown','keydown'];
+  evs.forEach(function(ev){ window.addEventListener(ev, stop, { once:true, passive:true, capture:true }); });
+  const back = function(){ if(!moved && S.page === page) c.scrollTop = y; };
+  back(); setTimeout(back, 60);
+  setTimeout(function(){ back(); evs.forEach(function(ev){ window.removeEventListener(ev, stop, { capture:true }); }); }, 200);
+}
 function refreshView(){
   clearTimeout(_rvTimer);
   _rvTimer = setTimeout(function(){
@@ -1163,7 +1174,7 @@ function refreshView(){
     if(listHiddenByPanel()){ S._listDirty = true; return; }
     if(typingInPage()){ S._refreshPending = true; return; }
     S._refreshPending = false;
-    try{ renderPage(); }catch(_){}
+    try{ redrawPage(); }catch(_){}
   }, 120);
 }
 window.refreshView = refreshView;
@@ -1417,15 +1428,18 @@ function setTeamViews(v){ if(S.settings) S.settings['saved_views:shared'] = v; i
 
 /* ---- 4. Hold the order of the list while a ticket or email is open ---- */
 function holdListOrder(){
-  if(S._hold) return;
+  const pn = document.getElementById('tk-panel');
+  if(S._hold && pn && (pn.classList.contains('open') || S._panelParked)) return;   // already held for the ticket that is open
   try{
-    S._hold = null;
     const t = S.page === 'tickets' ? filteredTickets().map(x=>x.id) : null;
     const e = (S.page === 'emails' || S.page === 'orders') ? emailFiltered().map(x=>x.id) : null;
-    S._hold = (t || e) ? { tickets:t, emails:e } : null;
+    S._hold = (t || e) ? { tickets:t, emails:e, sig:t ? listSig() : '' } : null;
   }catch(_){ S._hold = null; }
 }
-function releaseListOrder(){ if(S._hold){ S._hold = null; try{ refreshView(); }catch(_){} } }
+// [v2.29] The ticket list also stays in the order you were working through after the ticket closes (your own change used to send its row to the top).
+// It re-sorts when you change the page, a filter or the sorting, and a ticket with a new customer reply still goes to the top straight away.
+function listSig(){ return JSON.stringify([S.page, S.filters, getSort('tickets')]); }
+function releaseListOrder(){ if(S._hold && S._hold.tickets) return; if(S._hold){ S._hold = null; try{ refreshView(); }catch(_){} } }
 
 /* ---- 5. Duplicate tickets: same customer, same subject, still open ---- */
 function dupSubjectKey(sj){ return String(sj || '').toLowerCase().replace(/^(\s*(re|fwd?|fw)\s*:\s*)+/, '').replace(/\s+/g, ' ').trim(); }
@@ -1649,6 +1663,7 @@ function handleTicketRealtime(payload){
   } else if(payload.eventType === 'UPDATE'){
     rtSeen('tickets', payload.new.id);
     if(idx !== -1 && payload.new.updated_at && S.tickets[idx].updated_at && new Date(payload.new.updated_at) < new Date(S.tickets[idx].updated_at)) return;
+    if(S._hold && S._hold.tickets && payload.new.has_unread && !(idx !== -1 && S.tickets[idx].has_unread && S.tickets[idx].unread_count === payload.new.unread_count)) S._hold.tickets = S._hold.tickets.filter(function(x){ return x !== payload.new.id; });
     if(idx !== -1) S.tickets[idx] = Object.assign({}, S.tickets[idx], payload.new);
     else S.tickets.unshift(payload.new);
     if(S.activeTicket && S.activeTicket.id === payload.new.id && idx !== -1) S.activeTicket = S.tickets[idx];
@@ -1983,6 +1998,7 @@ function resetTicketFilters(){
   Object.assign(S.filters, { status:'__active__', priority:'', source:'', category:'', tag:'', assignedTo:'', party:'', needsReply:false, staleOnly:false, showArchived:false, q:'', route:'' });
 }
 function goRoute(key){
+  S._hold = null;
   resetTicketFilters();
   S.page = 'tickets';
   S.filters.route = key || '';
@@ -2189,6 +2205,7 @@ async function tkAutoFile(){
 function goPage(id){
   if(id==='activitylog' && !S.canViewActivityLog) id='dashboard'; // cosmetic; the database refuses non-viewers anyway
   S.page = id;
+  S._hold = null;   // [v2.29] opening a page sorts its list fresh
   S._nrFrom = false;
   if(id==='tickets') resetTicketFilters();
   if(id==='orders') S.orderView = '';
@@ -3990,6 +4007,7 @@ function applySort(kind, list){
     const x = sortVal(kind,s.key,a), y = sortVal(kind,s.key,b);
     return x<y ? -d : x>y ? d : 0;
   });
+  if(kind==='tickets' && S._hold && S._hold.tickets && S._hold.sig !== listSig()) S._hold = null;
   const h = S._hold && S._hold[kind];
   if(!h) return out;
   // A ticket or email is open: keep rows where they were so the list does not jump under you.
@@ -5704,6 +5722,7 @@ function renderTicketTracker(t){
   return '<div class="tk-tracker" id="tkTracker">'+parts.join('<span class="tk-tracker-dot">\u2022</span>')+'</div>';
 }
 function renderTicketPanel(t){
+  const backToPlace = keepPanelPlace(t.id);
   stashMsgDraft();
   const msgs = S.messages[t.id] || [];
   const dealer = S.dealers.find(d=>d.id===t.dealer_id);
@@ -5903,6 +5922,7 @@ function renderTicketPanel(t){
   applyTicketPanelWidth();
   layoutTicketPanel(t);
   restoreMsgDraft(t.id);
+  backToPlace();
   loadActivityLog(t.id);
 }
 
@@ -5977,7 +5997,52 @@ async function staffBearer(){
   try{ const r = await sb.auth.getSession(); token = (r && r.data && r.data.session && r.data.session.access_token) || ''; }catch(_){}
   return 'Bearer ' + (token || SUPABASE_ANON_KEY);
 }
+/* [v2.29] KEEP MY PLACE. Changing a field redraws the whole ticket / email panel, which used to jump every column back to the top.
+   Called before a redraw, this remembers how far each column was scrolled, the open tab and the field in use, and returns the function that
+   puts them back afterwards. It only applies when the SAME ticket or email is redrawn: opening another one still starts fresh. */
+let _threadMoves = 0;
+const PLACE_BOXES = ['.tk-body','.tk2-main','.tk2-side','.tk2-scroll'];
+function keepPanelPlace(id){
+  const panel = document.getElementById('tk-panel');
+  if(!panel || panel.dataset.rec !== String(id) || !(panel.classList.contains('open') || S._panelParked)) return function(){};
+  const at = PLACE_BOXES.map(function(q){ const el = panel.querySelector(q); return el ? el.scrollTop : 0; });
+  const tab = ['activity','notes'].find(function(m){ const b = document.getElementById(m === 'notes' ? 'tabNotes' : 'tabActivity'); return b && b.classList.contains('active'); });
+  const ae = document.activeElement, field = ae && ae.tagName === 'SELECT' && panel.contains(ae) ? ae.getAttribute('onchange') : null;
+  const card = panel.querySelector('#tkOrderCard,#emOrderCard'), cardH = card ? card.offsetHeight : 0;
+  return function(){
+    if(tab && document.getElementById('tabActivity')) switchThreadTab(tab);
+    const put = function(notThread){ PLACE_BOXES.forEach(function(q, i){ if(notThread && q === '.tk2-scroll') return; const el = panel.querySelector(q); if(el && at[i]) el.scrollTop = at[i]; }); };
+    // the order card is looked up again and is short for a moment: hold its height so nothing below it moves
+    const fresh = panel.querySelector('#tkOrderCard,#emOrderCard');
+    if(fresh && cardH){
+      fresh.style.minHeight = cardH + 'px';
+      const free = function(){ watch.disconnect(); fresh.style.minHeight = ''; };
+      const watch = new MutationObserver(function(){ if(!/^\s*Looking up order/.test(fresh.textContent)) free(); });
+      watch.observe(fresh, { childList:true }); setTimeout(free, 10000);
+    }
+    if(field){ const el = Array.from(panel.querySelectorAll('select')).find(function(x){ return x.getAttribute('onchange') === field; }); if(el) el.focus({ preventScroll:true }); }
+    put();
+    // small blocks settle a moment after the redraw: put it back once more, unless you or the page have moved since
+    const n = _threadMoves; let moved = false;
+    const stop = function(){ moved = true; };
+    ['wheel','touchstart','pointerdown','keydown'].forEach(function(ev){ panel.addEventListener(ev, stop, { once:true, passive:true }); });
+    setTimeout(function(){
+      ['wheel','touchstart','pointerdown','keydown'].forEach(function(ev){ panel.removeEventListener(ev, stop); });
+      if(!moved && panel.dataset.rec === String(id)) put(_threadMoves !== n);
+    }, 80);
+  };
+}
+// A message that arrives while you are reading further up is added without moving you; if you are at the newest message, it follows along.
+function paintNewMessage(paint){
+  const box = document.getElementById('threadBox'); if(!box) return;
+  const tab = document.getElementById('tabActivity'); if(tab && tab.classList.contains('active')) return;   // it is there when you go back to the conversation
+  const sc = box.closest('.tk2-scroll') || box, last = box.querySelector('.msg:last-child'), top = sc.scrollTop;
+  const atEnd = !last || last.getBoundingClientRect().top < sc.getBoundingClientRect().bottom;
+  paint(box);
+  if(atEnd) scrollThreadToBottom(); else { sc.scrollTop = top; toast('New message at the end of this conversation'); }
+}
 function scrollThreadToBottom(){
+  _threadMoves++;
   const box = document.getElementById('threadBox');
   if(!box) return;
   const sc = box.closest('.tk2-scroll'), last = box.querySelector('.msg:last-child');
@@ -7119,6 +7184,7 @@ async function createAndInvoice(id){
 window.createAndInvoice = createAndInvoice;
 
 function renderEmailPanel(e){
+  const backToPlace = keepPanelPlace(e.id);
   stashMsgDraft();
   const msgs = S.emailMessages[e.id] || [];
   const linkedTicket = e.converted_ticket_id ? S.tickets.find(t=>t.id===e.converted_ticket_id) : null;
@@ -7201,6 +7267,7 @@ function renderEmailPanel(e){
   `;
   layoutEmailPanel(e);
   restoreMsgDraft(e.id);
+  backToPlace();
 }
 
 // ---- Templates for email/order replies (reuse ticket_templates) ----
@@ -7653,7 +7720,7 @@ async function updateTicketField(id, field, value, skipUndo, quiet){
     S.tickets = S.tickets.filter(function(x, i, a){ return a.findIndex(function(y){ return y.id === x.id; }) === i; });
     if(quiet) return;     // the caller redraws once when it is done
     renderNav();
-    if(listHiddenByPanel()) S._listDirty = true; else renderPage();
+    if(listHiddenByPanel()) S._listDirty = true; else redrawPage();
     if(S.activeTicket && S.activeTicket.id === id){
       renderTicketPanel(data);
     }
