@@ -507,7 +507,7 @@ html:has(#tk-panel.open) #tgk-devtrk-banner{display:none!important}
    ============================================================ */
 const SUPABASE_URL = "https://piamamighqiielfztgic.supabase.co";
 
-const TGK_SUPPORT_VERSION = 'v2.24';
+const TGK_SUPPORT_VERSION = 'v2.25';
 // [v2.23] an order number with exactly one #, whether or not it was saved with one
 function ordNo(v){ return '#' + escapeHtml(String(v==null?'':v).replace(/^#+/,'')); }
 const TGK_SUPPORT_BUILD_DATE = '2026-12-30';
@@ -2605,7 +2605,7 @@ function renderRebatesList(){
 
 /* ---------- the rebate card inside a ticket ---------- */
 function rebateCardHost(){
-  const body = document.querySelector('#tk-panel .tk-body');
+  const body = document.querySelector('#tk-panel .tk2-side') || document.querySelector('#tk-panel .tk-body');
   if(!body) return null;
   let c = document.getElementById('rebateCard');
   if(!c){ c = document.createElement('div'); c.id = 'rebateCard'; body.insertBefore(c, body.firstChild); }
@@ -5733,17 +5733,18 @@ function renderTicketPanel(t){
 
   document.getElementById('tk-panel').innerHTML = `
     <div class="tk-head">
-      <div class="tk-head-title">#${t.ticket_number}</div>
+      <div class="tk-head-title">#${t.ticket_number} <span style="font-weight:400;color:var(--text3);font-size:var(--t-sm)">${escapeHtml(t.subject||'')}</span></div>
       ${t.is_live_chat&&!['resolved','closed'].includes(t.status)?`<button class="tk-close" title="End this live chat - closes it so the visitor's widget starts a fresh conversation next time" style="color:var(--orange)" onclick="endLiveChat('${t.id}')">⏹</button>`:''}
       <button class="tk-close" title="Forward this conversation to an external email" onclick="openForwardModal('${t.id}')">↗</button>
       <button class="tk-close" title="Mark as unread" onclick="markTicketUnread('${t.id}')"><span class="ic ic-mail"></span></button>
-      <button class="tk-close" title="Archive ticket" style="color:var(--red)" onclick="archiveTicket('${t.id}')"><span class="ic ic-trash"></span></button>
+      ${ticketNeedsReply(t) ? `<button class="btn btn-sm" onclick="noReplyNeeded('ticket','${t.id}')">No reply needed</button>` : ''}
+      <button class="btn btn-sm" title="Archive ticket" onclick="archiveTicket('${t.id}')">Archive</button>
       <button class="tk-close" id="tk-width-btn" title="Cycle panel width (narrow / wide / full)" onclick="cycleTicketPanelWidth()">⤡</button>
       <button class="tk-close" onclick="closePanel()"><span class="ic ic-x"></span></button>
     </div>
     ${renderTicketTracker(t)}
     <div class="tk-body">
-      ${t.archived ? `<div class="linked-box" style="background:var(--bg4);border-color:var(--border2);display:flex;align-items:center;justify-content:space-between;gap:10px">
+      <div data-g="alert">${t.archived ? `<div class="linked-box" style="background:var(--bg4);border-color:var(--border2);display:flex;align-items:center;justify-content:space-between;gap:10px">
         <span><span class="ic ic-database"></span>This ticket is archived (${t.archived_at ? timeAgo(t.archived_at)+' ago' : ''}).</span>
         <button class="btn btn-sm btn-teal" onclick="unarchiveTicket('${t.id}')">Restore to Active</button>
       </div>` : ''}
@@ -5751,17 +5752,17 @@ function renderTicketPanel(t){
         <div class="lk-title" style="color:var(--orange)"><span class="ic ic-alert"></span>${duplicates.length} Other Open Ticket${duplicates.length===1?'':'s'} — Same ${t.customer_email && duplicates.some(d=>d.customer_email===t.customer_email) ? 'Customer' : 'Order'}</div>
         ${duplicates.map(d=>`<div style="margin-top:4px"><span class="pill pill-orange" style="cursor:pointer" onclick="openTicket('${d.id}')">#${d.ticket_number} — ${escapeHtml(d.subject)}</span></div>`).join('')}
       </div>` : ''}
-      <div class="form-group" style="margin-bottom:12px">
+      </div><div data-g="subject"><div class="form-group" style="margin-bottom:12px">
         <label class="form-label">Subject</label>
         <input class="form-input" value="${escapeHtml(t.subject)}" onchange="updateTicketField('${t.id}','subject',this.value)">
       </div>
-      ${t.description ? (isWholesaleApp(t.description) ? renderWholesaleApp(t) : `<div class="linked-box" style="background:var(--blue-dim)">
+      </div><div data-g="desc">${t.description ? (isWholesaleApp(t.description) ? renderWholesaleApp(t) : `<div class="linked-box" style="background:var(--blue-dim)">
         <div class="lk-title">Original Customer Submission (${label(t.source)})</div>
         <div id="tdesc_${t.id}" class="xl-body">${linkifyBody(t.description)}</div>
         ${renderAttachments(t.attachments)}
         ${looksNonEnglish(t.description)?`<button class="btn btn-sm" style="margin-top:8px" onclick="translateEl('tdesc_${t.id}')">Translate to English</button>`:''}
       </div>`) : ''}
-      <div class="form-row cols-2">
+      </div><div data-g="fields"><div class="form-row cols-2">
         <div class="form-group"><label class="form-label">Status</label>
           <select class="form-input" onchange="updateTicketField('${t.id}','status',this.value)">
             ${['open','pending','waiting_customer','resolved','closed'].map(s=>`<option value="${s}" ${t.status===s?'selected':''}>${label(s)}</option>`).join('')}
@@ -5793,7 +5794,7 @@ function renderTicketPanel(t){
           <input class="form-input" value="${label(t.source)}" disabled>
         </div>
       </div>
-      <div class="form-row cols-2">
+      </div><div data-g="customer"><div class="form-row cols-2">
         <div class="form-group"><label class="form-label">Customer Name</label><input class="form-input" value="${escapeHtml(t.customer_name||'')}" onchange="updateTicketField('${t.id}','customer_name',this.value)"></div>
         <div class="form-group"><label class="form-label">Customer Email</label><input class="form-input" value="${escapeHtml(t.customer_email||'')}" onchange="updateTicketField('${t.id}','customer_email',this.value)"></div>
       </div>
@@ -5801,7 +5802,7 @@ function renderTicketPanel(t){
       ${(t.customer_email || t.order_number) ? `<button class="btn btn-sm" style="margin-bottom:10px" onclick="goPage('customers'); setTimeout(()=>{document.getElementById('custSearchInput').value='${escapeHtml(t.customer_email||t.order_number||'').replace(/'/g,"\\'")}'; runCustomerSearch(); closePanel();},50)">View Full Customer History</button>` : ''}
       ${t.converted_order_id ? `<div style="margin-bottom:10px"><span class="pill pill-teal">Converted to an order \u2014 communication continues there</span></div>` : `<button class="btn btn-sm" style="margin-bottom:10px;margin-left:6px" onclick="convertTicketToOrder('${t.id}')"><span class="ic ic-box"></span>Create Order</button>`}
 
-      <div class="form-group" style="margin-bottom:12px">
+      </div><div data-g="address"><div class="form-group" style="margin-bottom:12px">
         <label class="form-label">Shipping Address</label>
         <div style="display:flex;flex-direction:column;gap:6px">
           <input class="form-input" id="addr_name_${t.id}" placeholder="Recipient name" value="${escapeHtml((t.shipping_address||{}).name||t.customer_name||'')}" onchange="updateShippingAddress('${t.id}')">
@@ -5818,10 +5819,10 @@ function renderTicketPanel(t){
         </div>
       </div>
 
-      <div class="form-group" style="margin-bottom:12px">
-        <label class="form-label">Category / Tags</label>
+      </div><div data-g="tags"><div class="form-group" style="margin-bottom:12px">
+        <label class="form-label">Tags</label>
         <select class="form-input" style="margin-bottom:6px" onchange="if(this.value) addTicketTag('${t.id}', this.value); this.value='';">
-          <option value="">+ Add category...</option>
+          <option value="">+ Add tag...</option>
           ${TICKET_CATEGORIES.map(c=>`<option value="${c}">${c}</option>`).join('')}
         </select>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px">
@@ -5832,13 +5833,13 @@ function renderTicketPanel(t){
           <button class="btn btn-sm" onclick="const inp=document.getElementById('customTagInput_${t.id}'); addTicketTag('${t.id}', inp.value); inp.value='';">Add</button>
         </div>
       </div>
-      <div class="form-row cols-2">
+      </div><div data-g="order"><div class="form-row cols-2">
         <div class="form-group"><label class="form-label">Order Number</label><input class="form-input" value="${escapeHtml(t.order_number||'')}" onchange="updateTicketField('${t.id}','order_number',this.value); lookupOrderForTicket('${t.id}', this.value)"></div>
         <div class="form-group"><label class="form-label">Part Number</label><input class="form-input" id="tkPnInput" value="${escapeHtml(t.pn||'')}" onchange="updateTicketField('${t.id}','pn',this.value)"></div>
       </div>
       <div id="tkPartOptions" style="margin-bottom:10px"></div>
 
-      ${(warranty || shipErr) ? `<div style="background:var(--green-dim);border:1px solid rgba(22,163,74,.3);border-radius:var(--r-lg);padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;gap:8px;font-size:var(--t-md);font-weight:600;color:var(--green)">
+      </div><div data-g="actions">${(warranty || shipErr) ? `<div style="background:var(--green-dim);border:1px solid rgba(22,163,74,.3);border-radius:var(--r-lg);padding:10px 14px;margin-bottom:12px;display:flex;align-items:center;gap:8px;font-size:var(--t-md);font-weight:600;color:var(--green)">
         <span class="ic ic-box"></span>Sent to ERP/Warehouse — ${warranty ? 'Warranty Claim' : 'Shipment Error'} created${(warranty||shipErr).created_at ? ' ' + timeAgo((warranty||shipErr).created_at) : ''}
       </div>` : ''}
       ${dealer ? `<div class="linked-box"><div class="lk-title">Dealer</div>${escapeHtml(dealer.name)} — ${escapeHtml(dealerOrderRecipients(dealer).join(', '))}${(dealer.email && dealerOrderList(dealer).join(', ')!==dealer.email && dealerOrderRecipients(dealer).indexOf(String(dealer.email).trim().toLowerCase())===-1)?` <span style="color:var(--text3);font-size:var(--t-xs)">(main: ${escapeHtml(dealer.email)})</span>`:''}</div>` : ''}
@@ -5852,15 +5853,14 @@ function renderTicketPanel(t){
         ${shipErr.return_tracking?' · Return Tracking: '+escapeHtml(shipErr.return_tracking):''}
         ${claimDetailHtml(shipErr,'shiperror')}
       </div>` : ''}
-      ${(!warranty && !shipErr) ? `
-      <div class="linked-box">
-        <div class="lk-title">Create claim for the warehouse</div>
-        <div style="font-size:var(--t-sm);color:var(--text3);margin-bottom:8px">One form for a replacement, repair, shipment error or refund. It goes to the ERP queue so the warehouse can ship it.</div>
-        <button class="btn btn-sm btn-teal" onclick="openSendToERPModal('${t.id}')">Create claim</button>
-      </div>` : ''}
-      <div class="linked-box">
+      <div class="tk2-acts">
+        ${(!warranty && !shipErr) ? `<button class="btn btn-sm btn-teal" onclick="openSendToERPModal('${t.id}')" title="Replacement, repair, shipment error or refund. Goes to the ERP queue.">Create claim</button>` : ''}
+        ${!t.return_tracking_number ? `<button class="btn btn-sm" onclick="openReturnLabelModal('${t.id}')">Return label</button>` : ''}
+        ${t.refund_status!=='Refunded' ? `<button class="btn btn-sm" onclick="openRefundModal('${t.id}')" ${!t.order_number?'disabled title="Add an order number first"':''}>Refund</button>` : ''}
+      </div>
+      ${t.return_tracking_number ? `<div class="linked-box">
         <div class="lk-title">Return Label</div>
-        ${t.return_tracking_number ? `
+        
           <div style="font-size:var(--t-md);margin-bottom:8px">Tracking: <span class="pn">${escapeHtml(t.return_tracking_number)}</span>${t.return_carrier?' · '+escapeHtml(t.return_carrier):''}</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             ${t.return_label_url ? `
@@ -5870,25 +5870,15 @@ function renderTicketPanel(t){
             ` : ''}
             <button class="btn btn-sm" onclick="openReturnLabelModal('${t.id}')">Generate New Label</button>
           </div>
-        ` : `
-          <div style="font-size:var(--t-sm);color:var(--text3);margin-bottom:8px">No return label generated yet.</div>
-          <button class="btn btn-sm btn-teal" onclick="openReturnLabelModal('${t.id}')">Generate Return Label</button>
-        `}
-      </div>
-      <div class="linked-box" style="${t.refund_status==='Refunded'?'background:var(--green-dim)':''}">
+      </div>` : ''}
+      ${t.refund_status==='Refunded' ? `<div class="linked-box" style="background:var(--green-dim)">
         <div class="lk-title">Refund</div>
-        ${t.refund_status==='Refunded' ? `
-          <div style="font-size:var(--t-md)">
-            <strong>$${Number(t.refund_amount||0).toFixed(2)} refunded</strong>${t.restocking_fee?` (after $${Number(t.restocking_fee).toFixed(2)} restocking fee)`:''}
-            <br>Shopify Refund ID: <span class="pn">${escapeHtml(t.shopify_refund_id||'—')}</span>
-          </div>
-        ` : `
-          <div style="font-size:var(--t-sm);color:var(--text3);margin-bottom:8px">No refund processed yet.</div>
-          <button class="btn btn-sm btn-teal" onclick="openRefundModal('${t.id}')" ${!t.order_number?'disabled title="Add an order number first"':''}>Process Refund</button>
-        `}
-      </div>
-      <div id="orderLookupBox"></div>
-      ${t.order_number ? `<button class="btn btn-sm" style="margin-bottom:10px" onclick="lookupOrder('${t.id}')">Look Up Order in ERP Data</button>` : ''}
+        <div style="font-size:var(--t-md)">
+          <strong>$${Number(t.refund_amount||0).toFixed(2)} refunded</strong>${t.restocking_fee?` (after $${Number(t.restocking_fee).toFixed(2)} restocking fee)`:''}
+          <br>Shopify Refund ID: <span class="pn">${escapeHtml(t.shopify_refund_id||'—')}</span>
+        </div>
+      </div>` : ''}
+      </div><div data-g="ordercard"><div id="tkOrderCard"></div></div><div data-g="more"><div class="tk2-acts"><button class="btn btn-sm" onclick="openMergeModal('${t.id}')">Merge into...</button></div></div>
 
       <div class="tabs-row">
         <div class="tab active" id="tabConv" onclick="switchThreadTab('conv')">Conversation</div>
@@ -5919,12 +5909,14 @@ function renderTicketPanel(t){
       </div>
     </div>
     <div class="tk-foot" id="tkFoot">
-      <button class="btn btn-primary" style="flex:1;justify-content:center" onclick="sendMessage('${t.id}')" id="sendBtn">Send</button>
-      ${t.status!=='closed' ? `<button class="btn btn-teal" onclick="updateTicketField('${t.id}','status','resolved')">Mark Resolved</button>` : ''}
-      <button class="btn" onclick="openMergeModal('${t.id}')">Merge Into...</button>
+      ${t.status!=='closed' ? `<button class="btn tk2-left" onclick="updateTicketField('${t.id}','status','resolved')">Mark Resolved</button>` : ''}
+      <button class="btn sendx" onclick="sendTicketAnd('${t.id}','resolved')">Send &amp; resolve</button>
+      <button class="btn btn-teal sendx" onclick="sendTicketAnd('${t.id}','waiting_customer')">Send &amp; wait on customer</button>
+      <button class="btn btn-primary" onclick="sendMessage('${t.id}')" id="sendBtn">Send</button>
     </div>
   `;
   applyTicketPanelWidth();
+  layoutTicketPanel(t);
   restoreMsgDraft(t.id);
   loadActivityLog(t.id);
 }
@@ -5996,7 +5988,10 @@ function renderActivityLog(entries){
 
 function scrollThreadToBottom(){
   const box = document.getElementById('threadBox');
-  if(box) box.scrollTop = box.scrollHeight;
+  if(!box) return;
+  const sc = box.closest('.tk2-scroll'), last = box.querySelector('.msg:last-child');
+  if(!sc){ box.scrollTop = box.scrollHeight; return; }
+  if(last) sc.scrollTop += last.getBoundingClientRect().top - sc.getBoundingClientRect().top - 8;
 }
 
 function renderAttachments(attachments){
@@ -6134,7 +6129,30 @@ function restoreNoteIcons(escapedHtml){
 function stripLegacyIcons(text){
   return String(text==null?'':text).replace(/<span class="ic ic-[a-z0-9-]+"><\/span>/g, '');
 }
+function outlookCut(s, isHtml){
+  s = String(s || '');
+  if(/forwarded message|fw:|fwd:/i.test(s.slice(0, 300))) return -1;
+  let i;
+  if(isHtml){
+    i = s.search(/<div[^>]*id="?(x_)?(divRplyFwdMsg|appendonsend)/i);
+    if(i < 0){
+      const j = s.search(/<(b|strong)>\s*From:\s*<\/(b|strong)>[\s\S]{0,500}?<(b|strong)>\s*(Sent|Date):/i);
+      if(j >= 0) i = Math.max(s.lastIndexOf('<div', j), s.lastIndexOf('<p', j));
+    }
+  } else i = s.search(/\n[ \t]*From:[^\n]*\r?\n[ \t]*(Sent|Date):/i);
+  if(i <= 0) return -1;
+  return s.slice(0, i).replace(/<[^>]+>|&nbsp;/g, '').replace(/\s+/g, '').length >= 2 ? i : -1;
+}
 function msgBody(m){
+  const isHtml = !!(m && m.body_html && String(m.body_html).trim());
+  const raw = m ? (isHtml ? stripReplyQuoteHtml(m.body_html) : (m.body || '')) : '';
+  const cut = outlookCut(raw, isHtml);
+  if(cut < 0) return msgBodyFull(m);
+  const short = isHtml ? emailFrame(raw.slice(0, cut)) : restoreNoteIcons(linkifyBody(stripReplyQuoteText(raw.slice(0, cut))));
+  return short + '<details ontoggle="var f=this.querySelector(\'iframe\'); if(f) sizeEmailFrame(f)"><summary style="cursor:pointer;font-size:var(--t-xs);color:var(--text3)">Show quoted history</summary>'
+    + (isHtml ? emailFrame(raw.slice(cut)) : restoreNoteIcons(linkifyBody(raw.slice(cut)))) + '</details>';
+}
+function msgBodyFull(m){
   if(m && m.body_html && String(m.body_html).trim()) return emailFrame(stripReplyQuoteHtml(m.body_html));
   return restoreNoteIcons(linkifyBody(stripReplyQuoteText(m ? (m.body||'') : '')));
 }
@@ -7114,9 +7132,10 @@ function renderEmailPanel(e){
   document.getElementById('tk-panel').innerHTML = `
     <div class="tk-head">
       <div class="tk-head-title">${emailRef(e)} <span style="font-weight:400;color:var(--text3);font-size:var(--t-sm)">${escapeHtml(e.subject||'')}</span></div>
+      ${emailNeedsReply(e) ? `<button class="btn btn-sm" onclick="noReplyNeeded('email','${e.id}')">No reply needed</button>` : ''}
       ${e.status!=='archived'
         ? `<button class="tk-close" title="Mark unread" onclick="markEmailUnread('${e.id}')"><span class="ic ic-mail"></span></button>
-           <button class="tk-close" title="Archive email" style="color:var(--red)" onclick="archiveEmail('${e.id}')"><span class="ic ic-trash"></span></button>`
+           <button class="btn btn-sm" title="Archive" onclick="archiveEmail('${e.id}')">Archive</button>`
         : `<button class="tk-close" title="Restore to inbox" onclick="unarchiveEmail('${e.id}')"><span class="ic ic-refresh"></span></button>
            <button class="tk-close" title="Delete permanently" style="color:var(--red)" onclick="deleteEmail('${e.id}')"><span class="ic ic-trash"></span></button>`}
       <button class="tk-close" id="tk-width-btn" title="Cycle panel width (narrow / wide / full)" onclick="cycleTicketPanelWidth()">\u2921</button>
@@ -7124,7 +7143,7 @@ function renderEmailPanel(e){
     </div>
     ${renderTicketTracker(e)}
     <div class="tk-body">
-      <div class="linked-box" style="background:var(--bg2);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div data-g="sender"><div class="linked-box" style="background:var(--bg2);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
         <span><span class="ic ic-user"></span><strong>${escapeHtml(e.customer_email || (e.mailbox==='orders' ? ((e.ship_name||'').trim() || 'Manual order \u2014 assign a dealer') : 'unknown sender'))}</strong></span>
         ${linkedTicket
           ? `<span class="pill pill-teal" style="cursor:pointer" onclick="closePanel(); goPage('tickets'); setTimeout(()=>openTicket('${linkedTicket.id}'),60)">Converted \u2192 Ticket #${linkedTicket.ticket_number}</span>`
@@ -7132,7 +7151,7 @@ function renderEmailPanel(e){
             ? (()=>{ const st = e.source_ticket_id ? S.tickets.find(x=>x.id===e.source_ticket_id) : null; const se = e.source_email_id ? S.emails.find(x=>x.id===e.source_email_id) : null; return st ? `<span class="pill pill-teal" style="cursor:pointer" onclick="closePanel(); goPage('tickets'); setTimeout(()=>openTicket('${st.id}'),60)">From ticket #${st.ticket_number} \u2197</span>` : se ? `<span class="pill pill-teal">From ${emailRef(se)}</span>` : orderSourcePill(e); })()
             : `<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn btn-sm btn-teal" onclick="convertEmailToTicket('${e.id}')"><span class="ic ic-ticket"></span>Convert to Ticket</button><button class="btn btn-sm" onclick="convertEmailToOrder('${e.id}')"><span class="ic ic-box"></span>Create Order</button></span>`}
       </div>
-      <div class="linked-box">
+      </div><div data-g="assigned"><div class="linked-box">
         <div class="form-group" style="margin:0">
           <label class="form-label">Assigned to</label>
           <select class="form-input" onchange="updateEmailField('${e.id}','assigned_to',this.value)">
@@ -7141,7 +7160,7 @@ function renderEmailPanel(e){
           </select>
         </div>
       </div>
-      ${e.mailbox==='orders' ? `<div class="linked-box">
+      </div><div data-g="dealer">${e.mailbox==='orders' ? `<div class="linked-box">
         <div class="form-row cols-2">
           <div class="form-group">
             <label class="form-label">Dealer</label>
@@ -7157,18 +7176,18 @@ function renderEmailPanel(e){
         </div>
         ${e.dealer_id ? `<div style="margin-top:8px;font-size:var(--t-xs);color:var(--text3)">${dealerWholesalePct(e.dealer_id)!=null?('Standard dealer rate: <strong>'+dealerWholesalePct(e.dealer_id)+'%</strong> (from ERP) \u2014 auto-fills the discount below, still editable per order'):('No standard rate set for this dealer in the ERP \u2014 set the discount manually below')}</div>` : ''}
       </div>` : ''}
-      ${e.mailbox==='orders' ? `<div class="linked-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      </div><div data-g="status">${e.mailbox==='orders' ? `<div class="linked-box" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
         <span style="font-size:var(--t-sm);color:var(--text3)">Order status: <strong style="color:${e.status==='completed'?'var(--green)':'var(--teal)'}">${e.status==='completed'?'Completed':'Active'}</strong></span>
         ${e.status==='completed'
           ? `<button class="btn btn-sm" onclick="setOrderComplete('${e.id}',false)"><span class="ic ic-refresh"></span>Reopen</button>`
           : `<button class="btn btn-sm btn-teal" onclick="setOrderComplete('${e.id}',true)"><span class="ic ic-check"></span>Mark Complete</button>`}
       </div>` : ''}
-      ${e.mailbox==='orders' ? renderShipTo(e) : ''}
-      ${e.mailbox==='orders' && e.dealer_id ? renderDealerHistory(e) : ''}
-      ${e.mailbox==='orders' ? renderOrderBuilder(e) : ''}
-      ${e.mailbox==='orders' ? `<details class="linked-box" style="padding:8px 12px"><summary style="cursor:pointer;font-size:var(--t-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.06em">Order activity</summary><div id="orderAuditBox" style="margin-top:8px"><span style="color:var(--text3);font-size:var(--t-xs)">Loading...</span></div></details>` : ''}
-      <div id="threadBox">${renderEmailThread(msgs)}</div>
-      ${e.converted_ticket_id ? `<div style="font-size:var(--t-sm);color:var(--text3);margin-top:12px">This conversation was converted to a ticket. Reply from the ticket instead.</div>` : `
+      </div><div data-g="shipto">${e.mailbox==='orders' ? renderShipTo(e) : ''}
+      </div><div data-g="history">${e.mailbox==='orders' && e.dealer_id ? renderDealerHistory(e) : ''}
+      </div><div data-g="builder">${e.mailbox==='orders' ? renderOrderBuilder(e) : ''}
+      </div><div data-g="audit">${e.mailbox==='orders' ? `<details class="linked-box" style="padding:8px 12px"><summary style="cursor:pointer;font-size:var(--t-xs);color:var(--text3);text-transform:uppercase;letter-spacing:.06em">Order activity</summary><div id="orderAuditBox" style="margin-top:8px"><span style="color:var(--text3);font-size:var(--t-xs)">Loading...</span></div></details>` : ''}
+      </div><div data-g="thread"><div id="threadBox">${renderEmailThread(msgs)}</div>
+      </div><div data-g="composer">${e.converted_ticket_id ? `<div style="font-size:var(--t-sm);color:var(--text3);margin-top:12px">This conversation was converted to a ticket. Reply from the ticket instead.</div>` : `
       <div id="replyComposer" style="margin-top:12px">
         <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
           <select class="form-input" style="width:auto;max-width:280px" onchange="applyEmailTemplate('${e.id}', this.value); this.value=''">${emailTemplatePickerOptions()}</select>
@@ -7181,11 +7200,13 @@ function renderEmailPanel(e){
         <label class="checkbox-row" style="margin-top:6px;cursor:pointer"><input type="checkbox" id="emailNoteChk" onchange="toggleEmailNoteMode(this.checked)"> <span>Internal note (only your team sees this \u2014 not sent to the customer)</span></label>
         <div style="display:flex;gap:8px;margin-top:8px;align-items:center;justify-content:flex-end">
           <span id="composerHint" style="font-size:var(--t-xs);color:var(--text3);margin-right:auto">Sends from support@ and threads back automatically</span>
+          ${e.mailbox!=='orders' ? `<button class="btn sendx" onclick="sendEmailAndArchive('${e.id}')">Send &amp; archive</button>` : ''}
           <button class="btn btn-primary" onclick="emailComposerSend('${e.id}')" id="sendBtn">Send Reply</button>
         </div>
       </div>`}
-    </div>
+    </div></div>
   `;
+  layoutEmailPanel(e);
   restoreMsgDraft(e.id);
 }
 
@@ -7406,6 +7427,7 @@ async function sendEmailReply(emailId){
     scrollThreadToBottom();
     renderNav();
     toast('Reply sent to '+e.customer_email);
+    return true;
   }catch(err){
     toast('Send failed: '+err.message, true);
     if(btn){ btn.disabled=false; btn.textContent='Send Reply'; }
@@ -7418,7 +7440,7 @@ async function archiveEmail(id){
     const { data } = await sb.from('emails').update({ status:'archived', has_unread:false, unread_count:0, updated_at:new Date().toISOString() }).eq('id', id).select().single();
     const i=S.emails.findIndex(x=>x.id===id); if(i!==-1 && data) S.emails[i]=data;
     toast('Email archived');
-    closePanel(); renderNav(); renderEmailsList();
+    closePanel(); renderNav(); refreshView();
   }catch(e){ toast('Archive failed: '+e.message, true); }
 }
 window.archiveEmail = archiveEmail;
@@ -8481,7 +8503,10 @@ async function sendMessage(ticketId){
   const composer = document.getElementById('replyComposer');
   const isNote = composer && composer.getAttribute('data-mode') === 'notes';
   const body = box.value.trim();
-  if(!body) return;
+  if(!body) return false;
+  if((S._sending || (S._sending = {}))[ticketId]) return false;
+  S._sending[ticketId] = true;
+  let delivered = false;
   const t = S.tickets.find(x=>x.id===ticketId);
   // A conversation reply always emails the customer automatically -- no opt-in
   // checkbox to forget. Exceptions: live chat (delivered in the widget) and
@@ -8529,6 +8554,7 @@ async function sendMessage(ticketId){
       toast("Reply saved, but there's no email on file so the customer won't receive it. Add a customer email to reach them.", true);
     }
 
+    delivered = !isNote && !!(t && (t.is_live_chat || t.customer_email));
     if(shouldEmail && t && t.customer_email){
       toast('Sending email...');
       try{
@@ -8553,12 +8579,14 @@ async function sendMessage(ticketId){
         scrollThreadToBottom();
         toast('Reply sent and emailed to ' + t.customer_email);
       }catch(emailErr){
+        delivered = false;
         toast('Message saved, but email failed to send: ' + emailErr.message, true);
       }
     }
   }catch(e){
     toast('Failed to send: ' + e.message, true);
-  }
+  }finally{ delete S._sending[ticketId]; }
+  return delivered;
 }
 window.sendMessage = sendMessage;
 (function(){
@@ -9587,6 +9615,218 @@ html body .nav-item:focus-visible,html body .nav-subitem:focus-visible{outline:2
   function start(){new MutationObserver(ask).observe(document.body,{childList:true,subtree:true});if(mq.addEventListener)mq.addEventListener('change',ask);ask();}
   if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
 })();
+</script>
+<style id="tgk-2col">
+/* [v2.25] Conversation on the left, details and actions on the right. Stacks when the panel is narrow. */
+#tk-panel{container-type:inline-size}
+#tk-panel[data-w="wide"]{--tk-w:1240px}
+#tk-panel .tk-body.tk2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,400px);grid-template-rows:minmax(0,1fr);padding:0;overflow:hidden}
+#tk-panel .tk-body.tk2.tk2-order{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr)}
+.tk2-main{display:flex;flex-direction:column;gap:8px;min-height:0;padding:12px 16px;overflow-y:auto}
+.tk2-side{min-height:0;overflow-y:auto;padding:12px 16px;border-left:1px solid var(--border2)}
+.tk2-scroll{flex:1 1 0;min-height:160px;overflow-y:auto;position:relative}
+#tk-panel .tk2 #threadBox{max-height:none;overflow:visible}
+.tk2-main .tabs-row{flex-shrink:0;margin:0}
+.tk2-main>#replyComposer{margin-top:0!important;flex-shrink:0}
+.tk2-main>.tk-foot{padding:8px 0 0;flex-wrap:wrap;justify-content:flex-end}
+.tk2-main>.tk-foot .tk2-left{margin-right:auto}
+.tk2-acts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.tk2-sec{border:1px solid var(--border);border-radius:var(--r-sm);margin-bottom:8px;background:var(--bg)}
+.tk2-sec>summary{cursor:pointer;padding:9px 12px;font-size:var(--t-md);display:flex;justify-content:space-between;gap:10px;list-style-position:inside}
+.tk2-sec>summary span:last-child{color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk2-sec>div{padding:4px 12px 2px}
+.tk2-sec .linked-box{border:0;background:none;padding:0}
+.tk2-cap{font-size:var(--t-xs);text-transform:uppercase;letter-spacing:.06em;color:var(--text3);font-weight:700}
+.oc-line{display:flex;gap:8px;justify-content:space-between;align-items:flex-start;padding:6px 0;border-bottom:1px solid var(--border);font-size:var(--t-sm)}
+.oc-line>div:first-child{min-width:0;overflow-wrap:anywhere}
+.tk-head .btn{flex-shrink:0}
+#tk-panel .tk-head-title{min-width:150px}
+.oc-go{white-space:nowrap}
+#tk-panel:has(#replyComposer[data-mode="notes"]) .sendx,#tk-panel:has(#emailNoteChk:checked) .sendx{display:none}
+@container (max-width:759px){
+  #tk-panel .tk-body.tk2,#tk-panel .tk-body.tk2.tk2-order{display:block;overflow-y:auto}
+  .tk2-main{overflow:visible}
+  .tk2-scroll{flex:none;max-height:55vh;min-height:0}
+  .tk2-side{border-left:0;border-top:1px solid var(--border2);overflow:visible}
+  .tk-head{flex-wrap:wrap}
+}
+</style>
+<script id="tgk-2col-js">
+/* [v2.25] Two-column ticket / email / order panel, order card, and the quick send actions.
+   The panel is drawn as before, then its blocks are moved into two columns, so every field and button keeps its id. */
+const tk2Open = {};
+function tk2El(cls, kids){
+  const d = document.createElement('div'); d.className = cls;
+  (kids || []).forEach(function(k){ if(k) d.appendChild(k); });
+  return d;
+}
+function tk2Sec(name, title, hint, el, openByDefault){
+  if(!el || !el.textContent.trim() && !el.querySelector('input,select,textarea')) return null;
+  const d = document.createElement('details'); d.className = 'tk2-sec';
+  d.open = name in tk2Open ? tk2Open[name] : !!openByDefault;
+  const s = document.createElement('summary');
+  s.innerHTML = '<span>' + escapeHtml(title) + '</span><span>' + escapeHtml(hint || '') + '</span>';
+  s.addEventListener('click', function(){ tk2Open[name] = !d.open; });
+  d.appendChild(s); d.appendChild(el);
+  return d;
+}
+function tk2Groups(body){
+  const g = {};
+  body.querySelectorAll('[data-g]').forEach(function(el){ g[el.dataset.g] = el; });
+  return g;
+}
+function layoutTicketPanel(t){
+  const panel = document.getElementById('tk-panel'), body = panel.querySelector('.tk-body');
+  const foot = document.getElementById('tkFoot'), g = tk2Groups(body);
+  const scroll = tk2El('tk2-scroll', [g.desc, document.getElementById('threadBox')]);
+  const main = tk2El('tk2-main', [g.alert, body.querySelector('.tabs-row'), scroll, document.getElementById('replyComposer'), foot]);
+  const addr = t.shipping_address || {};
+  const side = tk2El('tk2-side', [
+    g.subject, g.fields, g.actions, g.order, g.ordercard,
+    tk2Sec('customer', 'Customer details', t.customer_name || t.customer_email || 'missing', g.customer, !t.customer_email),
+    tk2Sec('address', 'Shipping address', addr.street1 ? [addr.city, addr.state].filter(Boolean).join(', ') || 'on file' : 'none', g.address),
+    tk2Sec('tags', 'Tags', (t.tags || []).join(', ') || 'none', g.tags),
+    g.more
+  ]);
+  body.textContent = ''; body.classList.add('tk2'); body.appendChild(main); body.appendChild(side);
+  if(t.order_number) renderOrderCard(document.getElementById('tkOrderCard'), t.order_number, t.customer_email);
+}
+function tk2OrderNumber(e){
+  const msgs = (S.emailMessages[e.id] || []).filter(function(m){ return m.direction === 'inbound'; });
+  const last = msgs.length ? String(msgs[msgs.length - 1].body || '').slice(0, 600) : '';
+  const re = /\border\s*(?:number|no\.?)?\s*:?\s*#?\s*(\d{4,6})\b|#(\d{5})\b/i;
+  const m = re.exec(e.subject || '') || re.exec(last);
+  return m ? (m[1] || m[2]) : '';
+}
+function layoutEmailPanel(e){
+  const body = document.getElementById('tk-panel').querySelector('.tk-body'), g = tk2Groups(body);
+  const orders = e.mailbox === 'orders';
+  const cap = document.createElement('div'); cap.className = 'tk2-cap';
+  cap.textContent = orders ? (e.dealer_id ? 'Dealer email' : 'Order messages') : '';
+  const main = tk2El('tk2-main', [orders ? cap : null, tk2El('tk2-scroll', [g.thread]), g.composer]);
+  let side;
+  if(orders){
+    const past = (S.emails || []).filter(function(x){ return x.mailbox === 'orders' && e.dealer_id && String(x.dealer_id) === String(e.dealer_id) && x.id !== e.id; }).length;
+    side = [g.sender, g.dealer, g.builder, g.shipto, g.status,
+      past ? tk2Sec('history', 'Past orders from this dealer', String(past), g.history) : null, g.audit, g.assigned];
+  } else {
+    const card = document.createElement('div'); card.id = 'emOrderCard';
+    side = [g.sender, card, g.assigned];
+  }
+  const col = tk2El('tk2-side', side);
+  body.textContent = ''; body.classList.add('tk2'); body.classList.toggle('tk2-order', orders);
+  body.appendChild(main); body.appendChild(col);
+  if(!orders) renderOrderCard(document.getElementById('emOrderCard'), tk2OrderNumber(e), e.customer_email, true);
+}
+
+/* ---- order card: what was ordered, where it is, what is on hand. Read-only, from the ERP's tables ---- */
+async function renderOrderCard(host, number, fromEmail, canSearch){
+  if(!host) return;
+  number = String(number || '').replace(/^#+/, '').trim();
+  host.dataset.order = number;
+  const search = canSearch ? '<div style="display:flex;gap:6px;margin-top:6px"><input class="form-input oc-q" placeholder="Order #" style="padding:6px"><button type="button" class="btn btn-sm oc-go">Look up</button></div>' : '';
+  function paint(html){
+    host.innerHTML = '<div class="linked-box">' + html + search + '</div>';
+    const q = host.querySelector('.oc-q'), go = host.querySelector('.oc-go');
+    if(!q) return;
+    const run = function(){ if(q.value.trim()) renderOrderCard(host, q.value, fromEmail, true); };
+    go.onclick = run; q.onkeydown = function(ev){ if(ev.key === 'Enter') run(); };
+  }
+  if(!number) return paint('<div class="tk2-cap">Order</div><div style="font-size:var(--t-sm);color:var(--text3)">No order number found in this message.</div>');
+  paint('<div style="font-size:var(--t-sm);color:var(--text3)">Looking up order ' + ordNo(number) + '...</div>');
+  try{
+    const rows = await findSalesByOrderNumber(number);
+    if(!host.isConnected || host.dataset.order !== number) return;
+    if(!rows.length) return paint('<div style="font-size:var(--t-sm);color:var(--text3)">No order ' + ordNo(number) + ' found in the ERP.</div>');
+    const pns = Array.from(new Set(rows.map(function(r){ return r.pn; }).filter(Boolean)));
+    const found = {};
+    if(pns.length){
+      const sets = await Promise.all(['parts','assemblies'].reduce(function(a, table){
+        return a.concat(['pn','new_sku'].map(function(col){ return sb.from(table).select('*').in(col, pns).then(function(r){ return { table:table, col:col, data:r.data || [] }; }); }));
+      }, []));
+      sets.forEach(function(s){ s.data.forEach(function(x){ if(x[s.col]) found[x[s.col]] = { rec:x, table:s.table }; }); });
+    }
+    if(!host.isConnected || host.dataset.order !== number) return;
+    const sum = computeOrderFulfillment(rows);
+    const lines = rows.map(function(r){
+      const hit = found[r.pn], rec = hit && hit.rec;
+      const raw = r.cancelled_at ? 'Cancelled' : (r.on_hold ? 'On hold' : (r.fulfillment_status || 'Open'));
+      const done = /^(shipped|delivered|fulfilled|completed?|cancell?ed|refunded|returned)$/i.test(raw);
+      let stock = '';
+      if(rec && !done){
+        const n = hit.table === 'assemblies' ? rec.total_on_hand : rec.total_unpckgd;
+        if(n != null) stock += '<span class="pill pill-muted">' + Number(n) + ' on hand</span> ';
+        if(Number(rec.backorder_qty) > 0 || rec.force_backorder) stock += '<span class="pill pill-orange">Backorder</span>';
+      }
+      return '<div class="oc-line"><div><span class="pn">' + escapeHtml(r.pn || '-') + '</span> x ' + escapeHtml(String(r.qty == null ? 1 : r.qty))
+        + (rec && rec.description ? '<div style="color:var(--text3);font-size:var(--t-xs)">' + escapeHtml(rec.description) + '</div>' : '') + '</div>'
+        + '<div style="text-align:right"><span class="pill ' + (/^(shipped|delivered|fulfilled|completed?)$/i.test(raw) ? 'pill-green' : 'pill-teal') + '">' + escapeHtml(raw) + '</span><div>' + stock + '</div></div></div>';
+    }).join('');
+    const other = String(rows[0].customer_email || '').trim();
+    const warn = other && fromEmail && other.toLowerCase() !== String(fromEmail).trim().toLowerCase()
+      ? '<div style="color:var(--orange);font-size:var(--t-sm);margin-top:6px">This order is under ' + escapeHtml(other) + ', not this sender. Check before sharing details.</div>' : '';
+    const track = sum.tracking.map(function(x){ return '<a href="' + escapeHtml(trackingUrl(x.carrier, x.number)) + '" target="_blank" rel="noopener">' + escapeHtml(x.number) + '</a>'; }).join(', ');
+    paint('<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><strong>Order ' + ordNo(number) + '</strong><span class="pill ' + sum.color + '">' + escapeHtml(sum.label) + '</span></div>'
+      + lines + warn + (track ? '<div style="font-size:var(--t-sm);margin-top:6px">Tracking: ' + track + '</div><button type="button" class="btn btn-sm btn-teal oc-put" style="margin-top:6px">Put tracking in reply</button>' : ''));
+    const put = host.querySelector('.oc-put');
+    if(put) put.onclick = function(){
+      const box = document.getElementById('msgBox'); if(!box) return;
+      const text = 'Tracking for order ' + '#' + number + ':\n' + sum.tracking.map(function(x){ return (x.carrier ? x.carrier + ' ' : '') + x.number + '\n' + trackingUrl(x.carrier, x.number); }).join('\n');
+      box.value = box.value.trim() ? box.value.replace(/\s+$/, '') + '\n\n' + text : text; box.focus();
+    };
+  }catch(err){
+    if(host.isConnected && host.dataset.order === number) paint('<div style="font-size:var(--t-sm);color:var(--red)">Order lookup failed: ' + escapeHtml(err.message) + '</div>');
+  }
+}
+
+/* ---- quick actions ---- */
+async function sendTicketAnd(id, status){
+  const was = S._noAdvance; S._noAdvance = true;
+  let ok = false;
+  try{ ok = await window.sendMessage(id); if(ok) await updateTicketField(id, 'status', status); }
+  finally{ S._noAdvance = was; }
+  if(ok){ try{ nrAdvance(id); }catch(_){} }
+}
+async function sendEmailAndArchive(id){
+  const was = S._noAdvance; S._noAdvance = true;
+  let ok = false;
+  try{ ok = await window.sendEmailReply(id); }finally{ S._noAdvance = was; }
+  if(!ok) return;
+  await updateEmailField(id, 'status', 'archived', true);
+  toast('Sent and archived');
+  if(S.activeEmail && S.activeEmail.id === id){
+    if(S._nrFrom && nrAutoNextOn()) nrAdvance(id); else closePanel();
+  }
+  refreshView();
+}
+async function noReplyNeeded(kind, id){
+  const ticket = kind === 'ticket', table = ticket ? 'tickets' : 'emails';
+  const list = ticket ? S.tickets : S.emails, rec = list.find(function(x){ return x.id === id; });
+  if(!rec) return;
+  const before = { last_direction:rec.last_direction || null, has_unread:!!rec.has_unread, unread_count:rec.unread_count || 0 };
+  const after = { last_direction:'outbound', has_unread:false, unread_count:0 };
+  async function write(patch){
+    const { data, error } = await sb.from(table).update(Object.assign({ updated_at:new Date().toISOString() }, patch)).eq('id', id).select().single();
+    if(error) throw error;
+    const all = ticket ? S.tickets : S.emails, i = all.findIndex(function(x){ return x.id === id; });
+    if(i !== -1) all[i] = data;
+    if(ticket && S.activeTicket && S.activeTicket.id === id) S.activeTicket = data;
+    if(!ticket && S.activeEmail && S.activeEmail.id === id) S.activeEmail = data;
+    refreshView();
+  }
+  try{
+    await write(after);
+    pushUndo({ label:'no reply needed', undo:function(){ return write(before); }, redo:function(){ return write(after); } });
+    toast('Removed from Needs Reply');
+    if(S._nrFrom && nrAutoNextOn()) nrAdvance(id); else closePanel();
+  }catch(err){ toast('Could not update: ' + err.message, true); }
+}
+document.addEventListener('keydown', function(ev){
+  if(ev.key !== 'Enter' || !(ev.ctrlKey || ev.metaKey) || !ev.target || ev.target.id !== 'msgBox') return;
+  ev.preventDefault();
+  const b = document.getElementById('sendBtn');
+  if(b && !b.disabled && !ev.repeat) b.click();
+});
 </script>
 </body>
 </html>
