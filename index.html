@@ -507,7 +507,7 @@ html:has(#tk-panel.open) #tgk-devtrk-banner{display:none!important}
    ============================================================ */
 const SUPABASE_URL = "https://piamamighqiielfztgic.supabase.co";
 
-const TGK_SUPPORT_VERSION = 'v2.25';
+const TGK_SUPPORT_VERSION = 'v2.26';
 // [v2.23] an order number with exactly one #, whether or not it was saved with one
 function ordNo(v){ return '#' + escapeHtml(String(v==null?'':v).replace(/^#+/,'')); }
 const TGK_SUPPORT_BUILD_DATE = '2026-12-30';
@@ -6665,7 +6665,7 @@ function partDesc(r){ return r.description || r.name || r.title || r.part_name |
 function partPrice(r){ const v = (r.msrp!=null?r.msrp:(r.price!=null?r.price:(r.retail_price!=null?r.retail_price:r.unit_price))); return v!=null ? v : null; }
 // Best-effort stock read from whatever column the ERP uses; null if none present.
 function partStock(r){
-  const cands = ['total_unpckgd','on_hand','qty_on_hand','stock','stock_qty','available','qty','quantity','in_stock'];
+  const cands = ['total_unpckgd','total_on_hand','on_hand','qty_on_hand','stock','stock_qty','available','qty','quantity','in_stock'];
   for(const c of cands){ if(r[c]!=null && r[c]!=='' && !isNaN(Number(r[c]))) return Number(r[c]); }
   return null;
 }
@@ -6919,6 +6919,7 @@ function renderOrderBuilder(e){
   const lines = orderLinesFor(e);
   const pct = (e.order_discount_pct!=null ? e.order_discount_pct : orderDefaultPct(e));   // [v2.21] the better of the dealer's % and a live promotion
   const created = e.shopify_draft_id;
+  setTimeout(fillLineStock, 0);
   return `
   <div class="linked-box" id="orderBuilder">
     <div class="panel-title" style="border:none;margin:0 0 8px">Shopify Order</div>
@@ -6938,9 +6939,10 @@ function renderOrderBuilder(e){
         <td style="padding:2px 4px 2px 0;position:relative">
           <input class="form-input" style="padding:6px" id="orderLineSku_${i}" value="${escapeHtml(l.sku||'')}" placeholder="Part # / SKU" autocomplete="off"
             oninput="updateOrderLine(${i},'sku',this.value); partTypeahead(${i}, this.value)"
-            onblur="setTimeout(()=>{var b=document.getElementById('orderLineResults_${i}'); if(b) b.style.display='none';},150)">
+            onblur="setTimeout(()=>{var b=document.getElementById('orderLineResults_${i}'); if(b) b.style.display='none'; fillLineStock();},150)">
           <div id="orderLineResults_${i}" class="pt-results" style="display:none;position:absolute;z-index:30;left:0;right:0;top:100%;background:var(--bg2);border:1px solid var(--border);border-radius:var(--r-sm);max-height:220px;overflow:auto;box-shadow:0 6px 20px rgba(0,0,0,.25)"></div>
           ${l.desc?`<div style="font-size:var(--t-xs);color:var(--text3);margin-top:2px">${escapeHtml(l.desc)}</div>`:''}
+          <div class="ol-stock" data-line="${i}" style="margin-top:2px"></div>
         </td>
         <td style="padding:2px;vertical-align:top"><input class="form-input" type="number" min="1" style="padding:6px" value="${l.qty||1}" onchange="updateOrderLine(${i},'qty',this.value)"></td>
         <td style="padding:2px;vertical-align:top"><input class="form-input" type="number" min="0" step="0.01" style="padding:6px" value="${l.price!=null&&l.price!==''?l.price:''}" placeholder="Shopify" title="Leave blank to use the live Shopify price; enter a price to sell at your own price" onchange="updateOrderLine(${i},'price',this.value)"></td>
@@ -9776,6 +9778,25 @@ async function renderOrderCard(host, number, fromEmail, canSearch){
     };
   }catch(err){
     if(host.isConnected && host.dataset.order === number) paint('<div style="font-size:var(--t-sm);color:var(--red)">Order lookup failed: ' + escapeHtml(err.message) + '</div>');
+  }
+}
+
+/* stock under each dealer order line, matched on the exact SKU */
+async function fillLineStock(){
+  const spots = Array.from(document.querySelectorAll('#orderBuilder .ol-stock'));
+  for(const spot of spots){
+    const input = document.getElementById('orderLineSku_' + spot.dataset.line);
+    const sku = input ? input.value.trim() : '';
+    if(spot.dataset.sku === sku) continue;
+    spot.dataset.sku = sku; spot.innerHTML = '';
+    if(!sku) continue;
+    try{
+      const res = await Promise.all(['parts','assemblies'].reduce(function(a, table){
+        return a.concat(['pn','new_sku'].map(function(col){ return sb.from(table).select('*').in(col, [sku]); }));
+      }, []));
+      const rec = res.map(function(r){ return (r.data || [])[0]; }).find(Boolean);
+      if(rec && spot.dataset.sku === sku) spot.innerHTML = partStockBadge(rec);
+    }catch(_){ delete spot.dataset.sku; }
   }
 }
 
