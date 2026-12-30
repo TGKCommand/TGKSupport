@@ -507,10 +507,10 @@ html:has(#tk-panel.open) #tgk-devtrk-banner{display:none!important}
    ============================================================ */
 const SUPABASE_URL = "https://piamamighqiielfztgic.supabase.co";
 
-const TGK_SUPPORT_VERSION = 'v2.23';
+const TGK_SUPPORT_VERSION = 'v2.24';
 // [v2.23] an order number with exactly one #, whether or not it was saved with one
 function ordNo(v){ return '#' + escapeHtml(String(v==null?'':v).replace(/^#+/,'')); }
-const TGK_SUPPORT_BUILD_DATE = '2026-11-24';
+const TGK_SUPPORT_BUILD_DATE = '2026-12-30';
 const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBpYW1hbWlnaHFpaWVsZnp0Z2ljIiwicm9sZSI6ImFub24iLCJpYXQiOjE3Nzc4NjkxMzUsImV4cCI6MjA5MzQ0NTEzNX0.YwLflTw6F4cRzmY78QoAY6Zud2IHGVP5xL_yvMFxheA";
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
@@ -1959,7 +1959,11 @@ function renderFormsSubnav(){
   return '<div class="nav-sub">' + html + '</div>';
 }
 
+function resetTicketFilters(){
+  Object.assign(S.filters, { status:'__active__', priority:'', source:'', category:'', tag:'', assignedTo:'', party:'', needsReply:false, staleOnly:false, showArchived:false, q:'', route:'' });
+}
 function goRoute(key){
+  resetTicketFilters();
   S.page = 'tickets';
   S.filters.route = key || '';
   S.filters.category = '';
@@ -2166,7 +2170,7 @@ function goPage(id){
   if(id==='activitylog' && !S.canViewActivityLog) id='dashboard'; // cosmetic; the database refuses non-viewers anyway
   S.page = id;
   S._nrFrom = false;
-  if(id==='tickets') S.filters.route = '';
+  if(id==='tickets') resetTicketFilters();
   if(id==='orders') S.orderView = '';
   if(id==='reports') window._respCache = {}; // fresh response times each time Reports is opened
   closeMobileSidebar(); // tapping a nav link on mobile should close the drawer, not leave it covering the new page
@@ -2817,7 +2821,8 @@ async function rebateSendConfirmation(id, amount){
 function rebateDraft(text){
   const box = document.getElementById('msgBox');
   if(!box) return;
-  box.value = text; try{ box.focus(); }catch(_e){}
+  const had = box.value.trim();
+  box.value = (had && had.indexOf(text.trim()) < 0) ? had + '\n\n' + text : text; try{ box.focus(); }catch(_e){}
 }
 async function rebateAskClearer(id){
   const t = S.tickets.find(x=>x.id === id);
@@ -3364,8 +3369,10 @@ window.alogRefresh = alogRefresh; window.alogMore = alogMore; window.alogSetView
 function runDashboardSearch(){
   const q = document.getElementById('dashSearchInput').value.trim();
   if(!q) return;
-  S.filters = { status: '', priority: '', source: '', tag: '', assignedTo: '', staleOnly: false, showArchived: false, q };
   goPage('tickets');
+  S.filters.status = '';   // search looks through every status
+  S.filters.q = q;
+  renderPage();
 }
 window.runDashboardSearch = runDashboardSearch;
 
@@ -5712,6 +5719,7 @@ function renderTicketTracker(t){
   return '<div class="tk-tracker" id="tkTracker">'+parts.join('<span class="tk-tracker-dot">\u2022</span>')+'</div>';
 }
 function renderTicketPanel(t){
+  stashMsgDraft();
   const msgs = S.messages[t.id] || [];
   const dealer = S.dealers.find(d=>d.id===t.dealer_id);
   const warranty = t.warranty_claim_id ? S.warranty.find(w=>w.id===t.warranty_claim_id) : null;
@@ -5917,6 +5925,7 @@ function renderTicketPanel(t){
     </div>
   `;
   applyTicketPanelWidth();
+  restoreMsgDraft(t.id);
   loadActivityLog(t.id);
 }
 
@@ -6420,7 +6429,6 @@ async function openEmail(id){
   if(!e){ toast('Email not found', true); return; }
   S.activeEmail = e;
   S.activeTicket = null;
-  pendingMsgAttachments = [];
   window._orderLinesFor = null;
   await loadEmailMessages(id);
   renderEmailPanel(e);
@@ -7100,6 +7108,7 @@ async function createAndInvoice(id){
 window.createAndInvoice = createAndInvoice;
 
 function renderEmailPanel(e){
+  stashMsgDraft();
   const msgs = S.emailMessages[e.id] || [];
   const linkedTicket = e.converted_ticket_id ? S.tickets.find(t=>t.id===e.converted_ticket_id) : null;
   document.getElementById('tk-panel').innerHTML = `
@@ -7177,6 +7186,7 @@ function renderEmailPanel(e){
       </div>`}
     </div>
   `;
+  restoreMsgDraft(e.id);
 }
 
 // ---- Templates for email/order replies (reuse ticket_templates) ----
@@ -7337,7 +7347,7 @@ async function addEmailNote(emailId){
       body, attachments: pendingMsgAttachments||[]
     });
     if(error) throw error;
-    box.value=''; pendingMsgAttachments=[];
+    clearMsgDraft(emailId);
     if(document.getElementById('emailNoteChk')) document.getElementById('emailNoteChk').checked=false;
     await loadEmailMessages(emailId);
     renderEmailPanel(S.activeEmail);
@@ -7375,8 +7385,7 @@ async function sendEmailReply(emailId){
     });
     const result = await resp.json();
     if(!resp.ok) throw new Error(result.error||'Send failed');
-    box.value='';
-    pendingMsgAttachments = [];
+    clearMsgDraft(emailId);
     await loadEmailMessages(emailId);
     const i=S.emails.findIndex(x=>x.id===emailId);
     if(i!==-1){
@@ -8382,10 +8391,57 @@ window.confirmMerge = confirmMerge;
 
 let pendingMsgAttachments = [];
 
+/* [v2.24] Reply drafts: what you typed (and attached) stays with its ticket / email / order
+   when the panel is redrawn, closed or switched. Kept until sent or the page is reloaded.
+   The note / reply mode is kept too, so a half-written internal note never comes back as a reply. */
+const msgDrafts = {};
+function stashMsgDraft(){
+  const panel = document.getElementById('tk-panel');
+  const id = panel && panel.dataset.rec, box = document.getElementById('msgBox');
+  if(!id || !box) return;
+  const composer = document.getElementById('replyComposer'), chk = document.getElementById('emailNoteChk');
+  const note = !!((chk && chk.checked) || (composer && composer.getAttribute('data-mode') === 'notes'));
+  if(box.value || pendingMsgAttachments.length){
+    msgDrafts[id] = { text:box.value, files:pendingMsgAttachments.slice(), note:note, focus:document.activeElement === box };
+  } else delete msgDrafts[id];
+}
+function draftChip(a){
+  const chip = document.createElement('span'); chip.className = 'src-tag';
+  chip.innerHTML = '<span class="ic ic-link"></span>' + escapeHtml(a.name) + ' <span style="cursor:pointer;color:var(--red)"><span class="ic ic-x"></span></span>';
+  chip.lastElementChild.onclick = function(){ removePendingAttachment(a.url, chip); };
+  return chip;
+}
+function restoreMsgDraft(id){
+  const panel = document.getElementById('tk-panel'); if(!panel) return;
+  panel.dataset.rec = id;
+  const d = msgDrafts[id], box = document.getElementById('msgBox');
+  pendingMsgAttachments = d ? d.files.slice() : [];
+  if(!d || !box) return;
+  if(d.note){
+    const chk = document.getElementById('emailNoteChk');
+    if(chk){ chk.checked = true; toggleEmailNoteMode(true); }
+    else if(document.getElementById('tabNotes')) switchThreadTab('notes');
+  }
+  box.value = d.text;
+  const preview = document.getElementById('msgAttachPreview');
+  if(preview) d.files.forEach(function(a){ preview.appendChild(draftChip(a)); });
+  if(d.focus) box.focus();
+}
+function clearMsgDraft(id){
+  delete msgDrafts[id];
+  const panel = document.getElementById('tk-panel');
+  if(!panel || panel.dataset.rec !== String(id)) return;
+  const box = document.getElementById('msgBox'), preview = document.getElementById('msgAttachPreview');
+  if(box) box.value = '';
+  if(preview) preview.innerHTML = '';
+  pendingMsgAttachments = [];
+}
+
 async function handleMsgFileSelect(input){
   const files = Array.from(input.files||[]);
   if(!files.length) return;
   const preview = document.getElementById('msgAttachPreview');
+  const owner = document.getElementById('tk-panel').dataset.rec;
   for(const file of files){
     const chipId = 'up_' + Math.random().toString(36).slice(2);
     preview.insertAdjacentHTML('beforeend', `<span class="src-tag" id="${chipId}">Uploading ${escapeHtml(file.name)}...</span>`);
@@ -8394,7 +8450,14 @@ async function handleMsgFileSelect(input){
       const { error: upErr } = await sb.storage.from('ticket-attachments').upload(path, file);
       if(upErr) throw upErr;
       const { data: pub } = sb.storage.from('ticket-attachments').getPublicUrl(path);
-      pendingMsgAttachments.push({ name: file.name, url: pub.publicUrl });
+      const att = { name: file.name, url: pub.publicUrl };
+      if(document.getElementById('tk-panel').dataset.rec !== owner){
+        const d = msgDrafts[owner] || (msgDrafts[owner] = { text:'', files:[], note:false });
+        d.files.push(att);
+        continue;
+      }
+      pendingMsgAttachments.push(att);
+      if(!preview.isConnected){ const now = document.getElementById('msgAttachPreview'); if(now) now.appendChild(draftChip(att)); }
       const chip = document.getElementById(chipId);
       if(chip) chip.outerHTML = `<span class="src-tag"><span class="ic ic-link"></span>${escapeHtml(file.name)} <span style="cursor:pointer;color:var(--red)" onclick="removePendingAttachment('${pub.publicUrl}', this.parentElement)"><span class="ic ic-x"></span></span></span>`;
     }catch(e){
@@ -8437,10 +8500,7 @@ async function sendMessage(ticketId){
     if(error) throw error;
     if(!S.messages[ticketId]) S.messages[ticketId] = [];
     S.messages[ticketId].push(data);
-    box.value = '';
-    pendingMsgAttachments = [];
-    const preview = document.getElementById('msgAttachPreview');
-    if(preview) preview.innerHTML = '';
+    clearMsgDraft(ticketId);
     document.getElementById('threadBox').innerHTML = renderThread(S.messages[ticketId], showingNotes);
     scrollThreadToBottom();
     // Bump activity, and on an actual reply (not an internal note) record who
