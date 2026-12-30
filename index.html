@@ -507,7 +507,7 @@ html:has(#tk-panel.open) #tgk-devtrk-banner{display:none!important}
    ============================================================ */
 const SUPABASE_URL = "https://piamamighqiielfztgic.supabase.co";
 
-const TGK_SUPPORT_VERSION = 'v2.26';
+const TGK_SUPPORT_VERSION = 'v2.27';
 // [v2.23] an order number with exactly one #, whether or not it was saved with one
 function ordNo(v){ return '#' + escapeHtml(String(v==null?'':v).replace(/^#+/,'')); }
 const TGK_SUPPORT_BUILD_DATE = '2026-12-30';
@@ -2488,7 +2488,7 @@ async function flaggedEmailSend(id){
     if(S.messages[ticket.id]) S.messages[ticket.id].push(ins.data);
     step = 'sending the email';
     const subject = 'TGK Motorsport Support #' + String(ticket.ticket_number).padStart(4,'0');
-    const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-ticket-email`, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${SUPABASE_ANON_KEY}`, 'apikey':SUPABASE_ANON_KEY }, body: JSON.stringify({ ticket_id: ticket.id, ticket_number: ticket.ticket_number, message_id: ins.data.id, to: f.customer_email, subject, body, attachments: [], staff_name: friendlyStaffName() }) });
+    const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-ticket-email`, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization': await staffBearer(), 'apikey':SUPABASE_ANON_KEY }, body: JSON.stringify({ ticket_id: ticket.id, ticket_number: ticket.ticket_number, message_id: ins.data.id, to: f.customer_email, subject, body, attachments: [], staff_name: friendlyStaffName() }) });
     const result = await resp.json().catch(()=>({}));
     if(!resp.ok) throw new Error(result.error || 'The email service refused it');
     step = 'recording it';
@@ -5986,6 +5986,12 @@ function renderActivityLog(entries){
   }).join('');
 }
 
+/* [v2.27] The email functions only accept a signed-in staff member, so send this session's token. */
+async function staffBearer(){
+  let token = '';
+  try{ const r = await sb.auth.getSession(); token = (r && r.data && r.data.session && r.data.session.access_token) || ''; }catch(_){}
+  return 'Bearer ' + (token || SUPABASE_ANON_KEY);
+}
 function scrollThreadToBottom(){
   const box = document.getElementById('threadBox');
   if(!box) return;
@@ -7392,7 +7398,7 @@ async function sendEmailReply(emailId){
   try{
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-email-reply`, {
       method:'POST',
-      headers:{ 'Content-Type':'application/json', 'Authorization':`Bearer ${SUPABASE_ANON_KEY}`, 'apikey':SUPABASE_ANON_KEY },
+      headers:{ 'Content-Type':'application/json', 'Authorization': await staffBearer(), 'apikey':SUPABASE_ANON_KEY },
       body: JSON.stringify({
         email_id: emailId,
         email_number: e.email_number,
@@ -7876,7 +7882,7 @@ async function emailReturnLabel(ticketId){
 
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-ticket-email`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'apikey': SUPABASE_ANON_KEY },
+      headers: { 'Content-Type': 'application/json', 'Authorization': await staffBearer(), 'apikey': SUPABASE_ANON_KEY },
       body: JSON.stringify({
         ticket_id: ticketId,
         ticket_number: t.ticket_number,
@@ -8012,7 +8018,7 @@ async function sendForward(ticketId){
     noteRow=ins.data;
     var resp=await fetch(SUPABASE_URL+'/functions/v1/send-ticket-email',{
       method:'POST',
-      headers:{'Content-Type':'application/json','Authorization':'Bearer '+SUPABASE_ANON_KEY,'apikey':SUPABASE_ANON_KEY},
+      headers:{'Content-Type':'application/json','Authorization': await staffBearer(),'apikey':SUPABASE_ANON_KEY},
       body:JSON.stringify({
         ticket_id:ticketId, ticket_number:t.ticket_number, message_id:noteRow.id,
         to:to,
@@ -8562,7 +8568,7 @@ async function sendMessage(ticketId){
       try{
         const resp = await fetch(`${SUPABASE_URL}/functions/v1/send-ticket-email`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${SUPABASE_ANON_KEY}`, 'apikey': SUPABASE_ANON_KEY },
+          headers: { 'Content-Type': 'application/json', 'Authorization': await staffBearer(), 'apikey': SUPABASE_ANON_KEY },
           body: JSON.stringify({
             ticket_id: ticketId,
             ticket_number: t.ticket_number,
